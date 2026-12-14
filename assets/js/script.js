@@ -63,6 +63,21 @@ function fade(el, dir, onDone) {
   if (onDone) onDone();
 }
 
+// Hash-based routing: map a URL hash to the section it should display.
+// Unknown/empty hashes fall back to the home section.
+const SECTION_IDS = [
+  'index',
+  'about_scroll',
+  'work_scroll',
+  'resources_scroll',
+  'contact_scroll',
+  'where_to_find_me',
+];
+function sectionForHash(hash) {
+  const id = String(hash || '').replace(/^#/, '');
+  return SECTION_IDS.includes(id) ? `#${id}` : '#index';
+}
+
 // Wrap all browser-specific code to avoid executing in Node/Jest.
 // Runs in a real browser (no CommonJS `module`), or when a test explicitly
 // opts in by defining globalThis.$ (a test-only signal — no runtime jQuery dep).
@@ -223,6 +238,26 @@ if (
       if (container) container.scrollTop = 0;
     }
 
+    // Keep the URL in sync with the visible section so Back/Forward and
+    // bookmarks work. Home is the bare path (no hash).
+    function setUrlFor(sel) {
+      const target = sel === '#index' ? location.pathname + location.search : sel;
+      const current = sectionForHash(location.hash);
+      if (current !== sel) history.pushState(null, '', target);
+    }
+
+    // Show exactly one section without pushing history (Back/Forward, deep links).
+    function showOnly(sel) {
+      const target = document.querySelector(sel);
+      if (!target || isVisible(target)) return;
+      ['#index', ...document.querySelectorAll('.pages')].forEach((p) =>
+        fade(typeof p === 'string' ? document.querySelector(p) : p, 'out')
+      );
+      fade(target, 'in');
+      isAnimating = false;
+      scrollToTop();
+    }
+
     function switchSection(hideSel, showSel, onShown) {
       if (isAnimating) return;
       isAnimating = true;
@@ -237,6 +272,7 @@ if (
       fade(hideEl, 'out', function () {
         fade(showEl, 'in', function () {
           isAnimating = false;
+          if (typeof showSel === 'string') setUrlFor(showSel);
           // Scroll to top of the newly shown section (all viewports)
           scrollToTop();
           // Optional callback after section is shown
@@ -352,6 +388,7 @@ if (
         // alone would show a fully transparent (blank) home page.
         fade(document.querySelector('#index'), 'in');
         scrollToTop();
+        setUrlFor('#index');
       } else {
         try {
           globalThis.goToHome();
@@ -401,7 +438,7 @@ if (
         type === 'success' ? 'alert-success' : type === 'error' ? 'alert-danger' : 'alert-info';
       statusDiv.classList.remove('alert-success', 'alert-danger', 'alert-info');
       statusDiv.classList.add(alertClass);
-      statusDiv.innerHTML = message;
+      statusDiv.textContent = message;
       fade(statusDiv, 'in');
 
       if (type === 'success' || type === 'error') {
@@ -556,7 +593,6 @@ if (
       const eggEl = document.querySelector('#where_to_find_me');
       if (isVisible(eggEl)) {
         switchSection('#where_to_find_me', '#resources_scroll');
-        history.pushState(null, '', '#resources_scroll');
       } else {
         // Hide all pages first to avoid conflicts
         document.querySelectorAll('.pages').forEach((p) => {
@@ -590,7 +626,6 @@ if (
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && isVisible(document.querySelector('#where_to_find_me'))) {
         switchSection('#where_to_find_me', '#resources_scroll');
-        history.pushState(null, '', '#resources_scroll');
       }
     });
 
@@ -600,13 +635,31 @@ if (
 
       // Use the same switchSection pattern for consistent animations
       switchSection('#where_to_find_me', '#resources_scroll');
-      history.pushState(null, '', '#resources_scroll');
 
       // Set focus back to the where-to-find-me button for accessibility
       setTimeout(() => {
         document.querySelector('#where-to-find-me')?.focus();
       }, 500);
     });
+
+    // The floating "Go Back to Home" button is pointless on home itself:
+    // hide it whenever #index is visible (observes every show/hide path).
+    const homeSection = document.querySelector('#index');
+    const homeButton = document.querySelector('.go-back-home');
+    function syncHomeButton() {
+      if (homeButton) homeButton.hidden = isVisible(homeSection);
+    }
+    if (homeSection && globalThis.MutationObserver) {
+      new MutationObserver(syncHomeButton).observe(homeSection, {
+        attributes: true,
+        attributeFilter: ['style', 'hidden', 'class'],
+      });
+    }
+
+    // Back/Forward and deep links (e.g. /#contact_scroll).
+    globalThis.addEventListener('popstate', () => showOnly(sectionForHash(location.hash)));
+    if (sectionForHash(location.hash) !== '#index') showOnly(sectionForHash(location.hash));
+    syncHomeButton();
   };
 
   if (document.readyState === 'loading') {
@@ -618,5 +671,5 @@ if (
 
 // Export for Node/CommonJS (Jest)
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { isValidEmail, initializeTheme, isVisible, fade };
+  module.exports = { isValidEmail, initializeTheme, isVisible, fade, sectionForHash };
 }

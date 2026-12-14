@@ -672,3 +672,65 @@ test.describe('Image optimization', () => {
     await context.close();
   });
 });
+
+test.describe('Navigation & URL sync (audit 2026-12-14)', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto(fileUrl, { waitUntil: 'load' });
+  });
+
+  test('floating "Go Back to Home" button is hidden on home, shown elsewhere', async ({ page }) => {
+    const btn = page.locator('.go-back-home');
+    await expect(btn).toBeHidden();
+    await page.locator('#about').click();
+    await expect(btn).toBeVisible();
+    await btn.click();
+    await expect(page.locator('#index')).toBeVisible();
+    await expect(btn).toBeHidden();
+  });
+
+  test('section navigation updates the URL hash', async ({ page }) => {
+    await page.locator('#contact').click();
+    await expect(page).toHaveURL(/#contact_scroll$/);
+    await page.locator('.go-back-home').click();
+    await expect(page).not.toHaveURL(/#/);
+  });
+
+  test('browser Back/Forward switch the visible section', async ({ page }) => {
+    await page.locator('#resources').click();
+    await page.locator('#where-to-find-me').click();
+    await expect(page.locator('#where_to_find_me')).toBeVisible();
+
+    await page.goBack();
+    await expect(page.locator('#resources_scroll')).toBeVisible();
+    await expect(page.locator('#where_to_find_me')).toBeHidden();
+
+    await page.goBack();
+    await expect(page.locator('#index')).toBeVisible();
+    await expect(page.locator('#resources_scroll')).toBeHidden();
+    expect(await page.locator('#index').evaluate((e) => getComputedStyle(e).opacity)).toBe('1');
+
+    await page.goForward();
+    await expect(page.locator('#resources_scroll')).toBeVisible();
+  });
+
+  test('deep link opens the linked section on load', async ({ page }) => {
+    await page.goto(`${fileUrl}#work_scroll`, { waitUntil: 'load' });
+    await expect(page.locator('#work_scroll')).toBeVisible();
+    await expect(page.locator('#index')).toBeHidden();
+    await expect(page.locator('.go-back-home')).toBeVisible();
+  });
+
+  test('unknown hash falls back to home', async ({ page }) => {
+    await page.goto(`${fileUrl}#nope`, { waitUntil: 'load' });
+    await expect(page.locator('#index')).toBeVisible();
+  });
+
+  test('skip link is fully off-screen until focused', async ({ page }) => {
+    const skip = page.locator('a.skip-to-main');
+    const box = await skip.boundingBox();
+    expect(box.y + box.height).toBeLessThanOrEqual(0);
+    await skip.focus();
+    const focused = await skip.boundingBox();
+    expect(focused.y).toBeGreaterThanOrEqual(0);
+  });
+});
