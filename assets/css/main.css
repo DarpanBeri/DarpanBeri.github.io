@@ -1380,3 +1380,12 @@ ul li {
   background-color: #d9edf7;
   border-color: #bce8f1;
 }
+
+/* Formspree honeypot: off-screen for humans, still submitted for bots */
+.form-honeypot {
+  position: absolute;
+  left: -10000px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
