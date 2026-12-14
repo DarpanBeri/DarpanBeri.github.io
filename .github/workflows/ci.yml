@@ -27,6 +27,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Privacy guard (no private files / personal data)
+        run: npm run check:private
+
       - name: Run Format Check
         run: npm run format:check
 
