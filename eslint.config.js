@@ -81,4 +81,16 @@ module.exports = [
       },
     },
   },
+
+  // 7. Node ESM tooling scripts
+  {
+    files: ['scripts/**/*.mjs'],
+    languageOptions: {
+      ecmaVersion: 2022,
+      sourceType: 'module',
+      globals: {
+        ...globals.node,
+      },
+    },
+  },
 ];

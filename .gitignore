@@ -32,3 +32,24 @@ playwright-report/
 
 # Husky v9 internal directory
 .husky/_/
+
+# Agent-only local docs (not shipped / not tracked)
+claude.md
+docs/
+
+# Agent journal / knowledge index (local tooling artifact)
+.knowledge/
+CLAUDE.md
+.claude/
+memory/
+memory-bank/
+drafts/
+
+# Personal documents / secrets — never publish
+CV*.md
+*resume*.pdf
+*Resume*.pdf
+.env
+.env.*
+*.pem
+*.key
