@@ -21,7 +21,7 @@ test.describe('Portfolio E2E', () => {
 
   test('Page Load & Initial State', async ({ page }) => {
     // Verify document title
-    await expect(page).toHaveTitle('Darpan Beri | Data Science & Software Engineering Portfolio');
+    await expect(page).toHaveTitle(/^Darpan Beri \| Machine Learning Engineer/);
 
     // Buttons visible
     await expect(page.locator('#about')).toBeVisible();
