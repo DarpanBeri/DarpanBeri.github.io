@@ -63,6 +63,83 @@ function fade(el, dir, onDone) {
   if (onDone) onDone();
 }
 
+// Carousel index math: wrap any integer into [0, n) so prev/next loop.
+function wrapIndex(i, n) {
+  if (!Number.isInteger(n) || n <= 0) return 0;
+  return ((i % n) + n) % n;
+}
+
+// Map a form-status type to its alert CSS class.
+function alertClassFor(type) {
+  if (type === 'success') return 'alert-success';
+  if (type === 'error') return 'alert-danger';
+  return 'alert-info';
+}
+
+// Contact-form validation. `fields` is [{ name, value, type, required }].
+// Returns the names of invalid fields, in order (empty array = valid).
+function findInvalidFields(fields) {
+  return fields
+    .filter((f) => {
+      const value = String(f.value ?? '').trim();
+      if (f.required && !value) return true;
+      return f.type === 'email' && value !== '' && !isValidEmail(value);
+    })
+    .map((f) => f.name);
+}
+
+// Formspree submission: abort after this long so the form never hangs.
+const SUBMIT_TIMEOUT_MS = 15000;
+const CONTACT_EMAIL = 'darpanberi.99@gmail.com';
+
+// Turn a failed submission into a user-facing message. Inputs:
+//   offline  - navigator.onLine === false at failure time
+//   timedOut - the request was aborted by our timeout
+//   status   - HTTP status (undefined when fetch itself threw)
+//   data     - parsed JSON body, if any (Formspree: { errors: [{ message }] })
+function classifySubmitFailure({ offline, timedOut, status, data } = {}) {
+  if (timedOut) {
+    return {
+      kind: 'timeout',
+      message: 'The request timed out. Your message is still here, so please try again.',
+    };
+  }
+  if (offline) {
+    return {
+      kind: 'offline',
+      message: 'You appear to be offline. Reconnect and try again; your message is still here.',
+    };
+  }
+  if (status === undefined) {
+    return {
+      kind: 'network',
+      message:
+        'There was a problem submitting your form: the form service could not be reached. ' +
+        'Please check your connection and try again.',
+    };
+  }
+  if (status === 429) {
+    return {
+      kind: 'rate-limited',
+      message: 'Too many messages right now. Please try again in a few minutes.',
+    };
+  }
+  if (status >= 500) {
+    return {
+      kind: 'server',
+      message: `The form service is having trouble. Please try again later, or email ${CONTACT_EMAIL}.`,
+    };
+  }
+  const serverErrors = Array.isArray(data?.errors)
+    ? data.errors.map((e) => e?.message).filter(Boolean)
+    : [];
+  if (serverErrors.length) return { kind: 'validation', message: serverErrors.join(', ') };
+  return {
+    kind: 'unknown',
+    message: `Oops! There was a problem submitting your form. You can also email ${CONTACT_EMAIL}.`,
+  };
+}
+
 // Hash-based routing: map a URL hash to the section it should display.
 // Unknown/empty hashes fall back to the home section.
 const SECTION_IDS = [
@@ -138,7 +215,7 @@ if (
       }
 
       function goTo(i) {
-        const clamped = (i + slides.length) % slides.length; // loop
+        const clamped = wrapIndex(i, slides.length); // loop
         // Scroll the track only (not the page) — each slide is 100% of track width.
         track.scrollTo({
           left: clamped * track.clientWidth,
@@ -434,8 +511,7 @@ if (
     function showFormStatus(message, type) {
       const statusDiv = document.querySelector('#form-status');
       if (!statusDiv) return;
-      const alertClass =
-        type === 'success' ? 'alert-success' : type === 'error' ? 'alert-danger' : 'alert-info';
+      const alertClass = alertClassFor(type);
       statusDiv.classList.remove('alert-success', 'alert-danger', 'alert-info');
       statusDiv.classList.add(alertClass);
       statusDiv.textContent = message;
@@ -455,27 +531,24 @@ if (
       formStatus.className = 'alert';
       formStatus.textContent = '';
 
-      // Basic form validation
-      let isValid = true;
-      const inputs = form.querySelectorAll('input[required], textarea[required]');
-
+      // Validation (pure helper: required fields + email shape)
+      const inputs = Array.from(form.querySelectorAll('input[required], textarea[required]'));
+      const invalid = new Set(
+        findInvalidFields(
+          inputs.map((input) => ({
+            name: input.name,
+            value: input.value,
+            type: input.type,
+            required: true,
+          }))
+        )
+      );
       inputs.forEach((input) => {
-        if (input.value.trim()) {
-          input.setAttribute('aria-invalid', 'false');
-          input.classList.remove('is-invalid');
-        } else {
-          isValid = false;
-          input.setAttribute('aria-invalid', 'true');
-          input.classList.add('is-invalid');
-        }
+        const bad = invalid.has(input.name);
+        input.setAttribute('aria-invalid', bad ? 'true' : 'false');
+        input.classList.toggle('is-invalid', bad);
       });
-
-      const emailInput = form.querySelector('input[type="email"]');
-      if (emailInput && emailInput.value && !isValidEmail(emailInput.value)) {
-        isValid = false;
-        emailInput.setAttribute('aria-invalid', 'true');
-        emailInput.classList.add('is-invalid');
-      }
+      const isValid = invalid.size === 0;
 
       if (isValid) {
         // Show sending message
@@ -496,6 +569,14 @@ if (
       // Submit form using Formspree
       const formData = new FormData(form);
 
+      // Abort a hung request so the form can never stay locked.
+      const controller = typeof AbortController === 'function' ? new AbortController() : null;
+      let timedOut = false;
+      const timeoutId = setTimeout(() => {
+        timedOut = true;
+        controller?.abort();
+      }, SUBMIT_TIMEOUT_MS);
+
       try {
         const response = await fetch(form.action, {
           method: form.method,
@@ -503,23 +584,32 @@ if (
           headers: {
             Accept: 'application/json',
           },
+          signal: controller?.signal,
         });
 
         if (response.ok) {
           showFormStatus('Message sent successfully!', 'success');
           form.reset();
         } else {
-          const responseData = await response.json();
-          if (responseData?.errors) {
-            showFormStatus(responseData.errors.map((error) => error.message).join(', '), 'error');
-          } else {
-            showFormStatus('Oops! There was a problem submitting your form', 'error');
+          let data = null;
+          try {
+            data = await response.json();
+          } catch {
+            data = null; // non-JSON error page
           }
+          const failure = classifySubmitFailure({ status: response.status ?? 0, data });
+          showFormStatus(failure.message, 'error');
         }
       } catch (error) {
         console.error('Error:', error);
-        showFormStatus('Oops! There was a problem submitting your form', 'error');
+        const failure = classifySubmitFailure({
+          // Only an actual abort counts as a timeout (not any error after the timer fired).
+          timedOut: timedOut && error?.name === 'AbortError',
+          offline: globalThis.navigator?.onLine === false,
+        });
+        showFormStatus(failure.message, 'error');
       } finally {
+        clearTimeout(timeoutId);
         submitBtn.disabled = false;
         submitBtn.classList.remove('btn-loading');
       }
@@ -671,5 +761,16 @@ if (
 
 // Export for Node/CommonJS (Jest)
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { isValidEmail, initializeTheme, isVisible, fade, sectionForHash };
+  module.exports = {
+    isValidEmail,
+    initializeTheme,
+    isVisible,
+    fade,
+    sectionForHash,
+    wrapIndex,
+    alertClassFor,
+    findInvalidFields,
+    classifySubmitFailure,
+    SUBMIT_TIMEOUT_MS,
+  };
 }
