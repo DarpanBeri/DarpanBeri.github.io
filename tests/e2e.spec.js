@@ -734,3 +734,74 @@ test.describe('Navigation & URL sync (audit 2026-12-14)', () => {
     expect(focused.y).toBeGreaterThanOrEqual(0);
   });
 });
+
+test.describe('Contact form failure handling (#41)', () => {
+  const FORMSPREE = 'https://formspree.io/**';
+
+  async function fillAndSend(page) {
+    await page.locator('#contact').click();
+    await page.locator('#name').fill('Test');
+    await page.locator('#email').fill('test@example.com');
+    await page.locator('#message').fill('Hello there');
+    await page.locator('#contactForm button[type="submit"]').click();
+  }
+
+  async function expectUnlockedAndKept(page) {
+    const submit = page.locator('#contactForm button[type="submit"]');
+    await expect(submit).toBeEnabled();
+    await expect(submit).not.toHaveClass(/btn-loading/);
+    // A failed send must not wipe what the visitor typed.
+    await expect(page.locator('#message')).toHaveValue('Hello there');
+  }
+
+  test.beforeEach(async ({ page }) => {
+    await page.goto(fileUrl, { waitUntil: 'load' });
+  });
+
+  test('server error (5xx) shows an actionable message and keeps the form usable', async ({
+    page,
+  }) => {
+    await page.route(FORMSPREE, (r) => r.fulfill({ status: 503, body: 'down' }));
+    await fillAndSend(page);
+    await expect(page.locator('#form-status')).toContainText('having trouble');
+    await expect(page.locator('#form-status')).toHaveClass(/alert-danger/);
+    await expectUnlockedAndKept(page);
+  });
+
+  test('rate limiting (429) is reported distinctly', async ({ page }) => {
+    await page.route(FORMSPREE, (r) => r.fulfill({ status: 429, body: '' }));
+    await fillAndSend(page);
+    await expect(page.locator('#form-status')).toContainText('Too many messages');
+    await expectUnlockedAndKept(page);
+  });
+
+  test('Formspree validation errors are shown verbatim (as text, not HTML)', async ({ page }) => {
+    await page.route(FORMSPREE, (r) =>
+      r.fulfill({
+        status: 422,
+        contentType: 'application/json',
+        body: JSON.stringify({ errors: [{ message: '<b>email</b> is invalid' }] }),
+      })
+    );
+    await fillAndSend(page);
+    await expect(page.locator('#form-status')).toContainText('<b>email</b> is invalid');
+    await expect(page.locator('#form-status b')).toHaveCount(0);
+    await expectUnlockedAndKept(page);
+  });
+
+  test('network failure shows a connection message and never locks Send', async ({ page }) => {
+    await page.route(FORMSPREE, (r) => r.abort('internetdisconnected'));
+    await fillAndSend(page);
+    await expect(page.locator('#form-status')).toContainText('could not be reached');
+    await expectUnlockedAndKept(page);
+  });
+
+  test('success clears the form', async ({ page }) => {
+    await page.route(FORMSPREE, (r) =>
+      r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' })
+    );
+    await fillAndSend(page);
+    await expect(page.locator('#form-status')).toContainText('Message sent successfully');
+    await expect(page.locator('#message')).toHaveValue('');
+  });
+});

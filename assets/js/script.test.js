@@ -1,4 +1,15 @@
-const { isValidEmail, initializeTheme, isVisible, fade, sectionForHash } = require('./script.js');
+const {
+  isValidEmail,
+  initializeTheme,
+  isVisible,
+  fade,
+  sectionForHash,
+  wrapIndex,
+  alertClassFor,
+  findInvalidFields,
+  classifySubmitFailure,
+  SUBMIT_TIMEOUT_MS,
+} = require('./script.js');
 
 describe('Email Validation', () => {
   test('returns true for valid email addresses', () => {
@@ -915,5 +926,92 @@ describe('sectionForHash', () => {
     expect(sectionForHash('#index')).toBe('#index');
     expect(sectionForHash('#about')).toBe('#index');
     expect(sectionForHash('#<img src=x onerror=alert(1)>')).toBe('#index');
+  });
+});
+
+describe('wrapIndex (carousel loop math)', () => {
+  test('keeps in-range indexes', () => {
+    expect(wrapIndex(0, 3)).toBe(0);
+    expect(wrapIndex(2, 3)).toBe(2);
+  });
+  test('wraps past either end', () => {
+    expect(wrapIndex(3, 3)).toBe(0);
+    expect(wrapIndex(-1, 3)).toBe(2);
+    expect(wrapIndex(-4, 3)).toBe(2);
+    expect(wrapIndex(7, 3)).toBe(1);
+  });
+  test('degenerate slide counts return 0', () => {
+    expect(wrapIndex(5, 0)).toBe(0);
+    expect(wrapIndex(5, -2)).toBe(0);
+    expect(wrapIndex(5, Number.NaN)).toBe(0);
+  });
+});
+
+describe('alertClassFor', () => {
+  test('maps status types to alert classes', () => {
+    expect(alertClassFor('success')).toBe('alert-success');
+    expect(alertClassFor('error')).toBe('alert-danger');
+    expect(alertClassFor('info')).toBe('alert-info');
+    expect(alertClassFor(undefined)).toBe('alert-info');
+  });
+});
+
+describe('findInvalidFields', () => {
+  const field = (name, value, type = 'text') => ({ name, value, type, required: true });
+  test('valid form has no invalid fields', () => {
+    expect(
+      findInvalidFields([
+        field('name', 'Ada'),
+        field('email', 'ada@example.com', 'email'),
+        field('message', 'Hi'),
+      ])
+    ).toEqual([]);
+  });
+  test('blank / whitespace-only required fields are invalid, in order', () => {
+    expect(findInvalidFields([field('name', '  '), field('email', '', 'email')])).toEqual([
+      'name',
+      'email',
+    ]);
+  });
+  test('malformed email is invalid even though it is filled', () => {
+    expect(findInvalidFields([field('email', 'bad@', 'email')])).toEqual(['email']);
+  });
+  test('optional empty fields are ignored', () => {
+    expect(
+      findInvalidFields([{ name: '_gotcha', value: '', type: 'text', required: false }])
+    ).toEqual([]);
+  });
+});
+
+describe('classifySubmitFailure', () => {
+  test('timeout wins over everything else', () => {
+    expect(classifySubmitFailure({ timedOut: true, offline: true }).kind).toBe('timeout');
+  });
+  test('offline is reported distinctly from a generic network error', () => {
+    expect(classifySubmitFailure({ offline: true }).kind).toBe('offline');
+    const net = classifySubmitFailure({});
+    expect(net.kind).toBe('network');
+    expect(net.message).toMatch(/problem submitting/);
+  });
+  test('rate limiting and server errors get actionable messages', () => {
+    expect(classifySubmitFailure({ status: 429 }).kind).toBe('rate-limited');
+    const server = classifySubmitFailure({ status: 503 });
+    expect(server.kind).toBe('server');
+    expect(server.message).toMatch(/email/);
+  });
+  test('Formspree validation errors are surfaced verbatim', () => {
+    const r = classifySubmitFailure({
+      status: 422,
+      data: { errors: [{ message: 'email should be an email' }, { message: 'too long' }] },
+    });
+    expect(r).toEqual({ kind: 'validation', message: 'email should be an email, too long' });
+  });
+  test('unknown 4xx without a usable body falls back to a generic message', () => {
+    expect(classifySubmitFailure({ status: 400, data: null }).kind).toBe('unknown');
+    expect(classifySubmitFailure({ status: 400, data: { errors: [{}] } }).kind).toBe('unknown');
+  });
+  test('timeout constant is sane', () => {
+    expect(SUBMIT_TIMEOUT_MS).toBeGreaterThanOrEqual(5000);
+    expect(SUBMIT_TIMEOUT_MS).toBeLessThanOrEqual(60000);
   });
 });
