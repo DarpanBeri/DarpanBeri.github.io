@@ -7,7 +7,14 @@ const pluginPromise = require('eslint-plugin-promise');
 module.exports = [
   // 1. Global ignores — replaces .eslintignore
   {
-    ignores: ['assets/js/*.min.js', 'assets/js/bootstrap.min.js', 'coverage/**', 'node_modules/**'],
+    ignores: [
+      'assets/js/*.min.js',
+      'assets/js/bootstrap.min.js',
+      'coverage/**',
+      'node_modules/**',
+      'docs/**',
+      'drafts/**',
+    ],
   },
 
   // 2. eslint:recommended baseline for all linted files

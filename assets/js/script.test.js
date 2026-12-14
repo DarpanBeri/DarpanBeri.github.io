@@ -1,4 +1,4 @@
-const { isValidEmail, initializeTheme, isVisible, fade } = require('./script.js');
+const { isValidEmail, initializeTheme, isVisible, fade, sectionForHash } = require('./script.js');
 
 describe('Email Validation', () => {
   test('returns true for valid email addresses', () => {
@@ -899,5 +899,21 @@ describe('Runtime interactions: navigation, form validation, and utilities', () 
   test('#back-to-resources click does not throw', () => {
     loadScript();
     expect(() => document.getElementById('back-to-resources').click()).not.toThrow();
+  });
+});
+
+describe('sectionForHash', () => {
+  test('maps known section hashes to their selector', () => {
+    expect(sectionForHash('#about_scroll')).toBe('#about_scroll');
+    expect(sectionForHash('#where_to_find_me')).toBe('#where_to_find_me');
+    expect(sectionForHash('contact_scroll')).toBe('#contact_scroll');
+  });
+
+  test('falls back to home for empty, unknown or hostile hashes', () => {
+    expect(sectionForHash('')).toBe('#index');
+    expect(sectionForHash(undefined)).toBe('#index');
+    expect(sectionForHash('#index')).toBe('#index');
+    expect(sectionForHash('#about')).toBe('#index');
+    expect(sectionForHash('#<img src=x onerror=alert(1)>')).toBe('#index');
   });
 });

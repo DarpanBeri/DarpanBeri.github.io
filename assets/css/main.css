@@ -844,9 +844,11 @@ ul li {
 /* Skip to main content link */
 .skip-to-main {
   position: absolute;
-  top: -40px;
+  top: 0;
   left: 50%;
-  transform: translateX(-50%);
+
+  /* Fully off-screen (incl. padding) until focused; -40px left 8px visible. */
+  transform: translate(-50%, -110%);
   background: var(--accent-color);
   color: #222;
   padding: 10px 20px;
@@ -857,7 +859,7 @@ ul li {
 }
 
 .skip-to-main:focus {
-  top: 0;
+  transform: translate(-50%, 0);
   outline: 3px solid var(--accent-color);
   outline-offset: 2px;
 }
@@ -1126,6 +1128,10 @@ ul li {
   transition:
     background-color 0.3s ease,
     transform 0.2s ease;
+}
+
+.go-back-home[hidden] {
+  display: none;
 }
 
 .go-back-home:hover {
