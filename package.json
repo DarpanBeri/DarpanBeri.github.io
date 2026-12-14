@@ -29,7 +29,7 @@
     "@axe-core/cli": "^4.7.2",
     "@eslint/js": "^9.0.0",
     "@html-validate/stylish": "^4.3.0",
-    "@playwright/test": "^1.56.1",
+    "@playwright/test": "^1.66.0",
     "baseline-browser-mapping": "^2.9.19",
     "eslint": "^9.0.0",
     "eslint-plugin-promise": "^7.0.0",
