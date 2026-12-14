@@ -1,0 +1,39 @@
+name: Update visual baselines
+
+# Manually regenerate the Linux screenshot baselines (tests/served/visual.spec.js)
+# after an intentional visual change. Download the artifact and commit its PNGs
+# into tests/served/visual.spec.js-snapshots/.
+on:
+  workflow_dispatch:
+
+jobs:
+  update:
+    name: Regenerate baselines
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Regenerate baselines
+        run: npx playwright test --project=served visual --update-snapshots
+
+      - name: Upload baselines
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-baselines
+          path: tests/served/visual.spec.js-snapshots/*-linux.png
+          retention-days: 7

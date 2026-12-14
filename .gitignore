@@ -53,3 +53,7 @@ CV*.md
 .env.*
 *.pem
 *.key
+
+# Visual baselines are Linux-rendered in CI; local macOS renders are throwaway
+tests/**/*-darwin.png
+tests/**/*-win32.png
